@@ -4,7 +4,7 @@ const resultList = $("#results");
 const editor = $("#editor");
 const slidesNode = $("#slides");
 let cfg;
-let token = sessionStorage.getItem("deckfinder.token");
+let token = localStorage.getItem("deckfinder.token");
 let draftId;
 let slides = [];
 
@@ -90,7 +90,7 @@ async function completeSignIn() {
   });
   if (!response.ok) throw Error("Sign-in failed. Try again.");
   token = (await response.json()).access_token;
-  sessionStorage.setItem("deckfinder.token", token);
+  localStorage.setItem("deckfinder.token", token);
 }
 
 const signupForm = $("#signup");
@@ -102,10 +102,6 @@ function showSignedOutButtons() {
     button("Sign in", signIn));
 }
 
-signupForm.elements.role.addEventListener("change", (event) => {
-  $("#teacher-code").hidden = event.target.value !== "teacher";
-});
-
 signupForm.addEventListener("submit", (event) => {
   event.preventDefault();
   perform($("button", signupForm), async () => {
@@ -115,14 +111,14 @@ signupForm.addEventListener("submit", (event) => {
     });
     signupForm.reset();
     signupForm.hidden = true;
-    $("#teacher-code").hidden = true;
-    message("Account created. Click Sign in.");
+    message("Account created. Taking you to sign in…");
+    await signIn();
   });
 });
 
 function clearSession() {
   token = null;
-  sessionStorage.removeItem("deckfinder.token");
+  localStorage.removeItem("deckfinder.token");
   showSignedOutButtons();
   $("#tabs").hidden = true;
   switchView("search");

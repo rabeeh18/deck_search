@@ -1,4 +1,3 @@
-import hmac
 import os
 
 import jwt
@@ -15,8 +14,6 @@ ISSUER = f"https://cognito-idp.{REGION}.amazonaws.com/{POOL}"
 jwks = jwt.PyJWKClient(f"{ISSUER}/.well-known/jwks.json", timeout=5)
 
 router = APIRouter()
-# Teacher sign-up is refused while this is unset.
-TEACHER_SIGNUP_CODE = os.getenv("TEACHER_SIGNUP_CODE", "")
 cognito = SESSION.client("cognito-idp")
 
 
@@ -59,16 +56,10 @@ class Signup(BaseModel):
     username: str = Field(pattern="^[a-z0-9_.-]{3,32}$")
     password: str = Field(min_length=8, max_length=99)
     role: str = Field(pattern="^(student|teacher)$")
-    code: str = Field(default="", max_length=100)
 
 
 @router.post("/api/signup", status_code=201)
 def signup(account: Signup):
-    if account.role == "teacher" and not (
-        TEACHER_SIGNUP_CODE
-        and hmac.compare_digest(account.code.encode(), TEACHER_SIGNUP_CODE.encode())
-    ):
-        raise HTTPException(403, "The teacher code is not correct.")
     user = {"UserPoolId": POOL, "Username": account.username}
     created = False
     try:
