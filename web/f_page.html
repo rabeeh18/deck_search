@@ -3,45 +3,86 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="description" content="Search and download lecture presentations.">
+  <meta name="description" content="Search, read and download lecture presentations.">
   <title>DeckFinder</title>
   <link rel="stylesheet" href="/styles.css">
   <script type="module" src="/app.js"></script>
 </head>
 <body>
-  <header class="top"><a class="brand" href="/">DeckFinder</a><div id="account"></div></header>
+  <header class="top">
+    <a class="brand" href="/">DeckFinder</a>
+    <div id="account" class="account"></div>
+  </header>
   <main>
     <div class="intro">
       <p class="eyebrow">LECTURE LIBRARY</p>
       <h1>Find the slide<br>you remember.</h1>
       <p>Search lecture decks by topic, term, or a question in your own words.</p>
     </div>
+
+    <p id="notice" role="status" aria-live="polite" hidden></p>
+
+    <!-- Signed out -->
+    <section id="auth" class="panel auth" hidden>
+      <div class="switch" role="tablist" aria-label="Account">
+        <button type="button" role="tab" data-auth="signin" aria-selected="true">Sign in</button>
+        <button type="button" role="tab" data-auth="signup" aria-selected="false">Create account</button>
+      </div>
+      <form id="signin-form">
+        <label>Username <input name="username" required maxlength="128" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
+        <label>Password <input name="password" type="password" required autocomplete="current-password"></label>
+        <button>Sign in</button>
+      </form>
+      <form id="signup-form" hidden>
+        <label>Username
+          <input name="username" required pattern="[a-z0-9_.\-]{3,32}" maxlength="32" autocomplete="username" autocapitalize="none" spellcheck="false"
+                 title="3 to 32 characters: lowercase letters, numbers, dots, dashes or underscores">
+          <small class="muted">3–32 characters: lowercase letters, numbers, <code>.</code> <code>-</code> <code>_</code></small>
+        </label>
+        <label>Password
+          <input name="password" type="password" required minlength="8" maxlength="99" autocomplete="new-password">
+          <small class="muted">At least 8 characters, with uppercase, lowercase, a number and a symbol.</small>
+        </label>
+        <fieldset class="roles">
+          <legend>I am a</legend>
+          <label class="choice"><input type="radio" name="role" value="student" checked> Student</label>
+          <label class="choice"><input type="radio" name="role" value="teacher"> Teacher</label>
+        </fieldset>
+        <button>Create account</button>
+      </form>
+    </section>
+
+    <!-- Signed in -->
     <nav id="tabs" hidden aria-label="Workspace">
-      <button type="button" data-view="search" aria-pressed="true">Search decks</button>
+      <button type="button" data-view="search" aria-pressed="true">Library</button>
       <button type="button" data-view="teacher" aria-pressed="false">Teacher workspace</button>
     </nav>
-    <p id="notice" role="status" aria-live="polite"></p>
-    <form id="signup" class="panel" hidden>
-      <h2>Create account</h2>
-      <label>Username (lowercase) <input name="username" required pattern="[a-z0-9_.\-]{3,32}" autocomplete="username" autocapitalize="none"></label>
-      <label>Password <input name="password" type="password" required minlength="8" maxlength="99" autocomplete="new-password"></label>
-      <p class="muted">At least 8 characters, with uppercase, lowercase, a number and a symbol.</p>
-      <label>I am a
-        <select name="role">
-          <option value="student">Student</option>
-          <option value="teacher">Teacher</option>
-        </select>
-      </label>
-      <button>Create account</button>
-    </form>
-    <section id="search">
+
+    <section id="search" hidden>
       <form id="search-form" class="search-bar">
         <label class="sr" for="query">Search lecture decks</label>
-        <input id="query" name="q" required maxlength="300" placeholder="How does a load balancer work?">
+        <input id="query" name="q" maxlength="300" placeholder="How does a load balancer work?">
         <button>Search</button>
       </form>
+      <h2 id="results-heading">All decks</h2>
       <div id="results" class="cards"></div>
     </section>
+
+    <section id="viewer" hidden>
+      <div class="row">
+        <button type="button" id="viewer-back" class="secondary">← Back</button>
+        <span id="viewer-position" class="muted"></span>
+      </div>
+      <h2 id="viewer-title"></h2>
+      <p id="viewer-course" class="muted"></p>
+      <article id="viewer-slide" class="slide"></article>
+      <div class="row">
+        <button type="button" id="viewer-prev" class="secondary">← Previous</button>
+        <button type="button" id="viewer-download" class="secondary">Download PowerPoint</button>
+        <button type="button" id="viewer-next">Next →</button>
+      </div>
+    </section>
+
     <section id="teacher" hidden>
       <div class="work">
         <form id="upload" class="panel">
@@ -57,7 +98,7 @@
         </div>
       </div>
       <form id="editor" class="panel editor">
-        <div class="row"><h2>Slide editor</h2><button type="button" id="new-draft" class="secondary">New draft</button></div>
+        <div class="row"><h2 id="editor-heading">New deck</h2><button type="button" id="new-draft" class="secondary">Start a new deck</button></div>
         <div class="work">
           <label>Deck title <input name="title" required maxlength="160"></label>
           <label>Course <input name="course" maxlength="100"></label>

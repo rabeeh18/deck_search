@@ -118,10 +118,13 @@ Resources:
       CallbackURLs: [!Ref SiteUrl]
       LogoutURLs: [!Ref SiteUrl]
       PreventUserExistenceErrors: ENABLED
-      # The app does not renew tokens, so one sign-in lasts through a long session.
+      # The website signs users in through the API, which uses these flows.
+      ExplicitAuthFlows: [ALLOW_ADMIN_USER_PASSWORD_AUTH, ALLOW_REFRESH_TOKEN_AUTH]
       AccessTokenValidity: 8
+      RefreshTokenValidity: 30
       TokenValidityUnits:
         AccessToken: hours
+        RefreshToken: days
   HostRole:
     Type: AWS::IAM::Role
     Properties:
@@ -143,7 +146,7 @@ Resources:
                   - !Sub "${DeckBucket.Arn}/published/*"
                   - !Sub "${DeckBucket.Arn}/drafts/*"
               - Effect: Allow
-                Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:DeleteItem, dynamodb:BatchGetItem]
+                Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:DeleteItem, dynamodb:BatchGetItem, dynamodb:Scan]
                 Resource: !GetAtt DeckTable.Arn
               - Effect: Allow
                 Action: dynamodb:Query
@@ -157,6 +160,7 @@ Resources:
                   - cognito-idp:AdminSetUserPassword
                   - cognito-idp:AdminAddUserToGroup
                   - cognito-idp:AdminDeleteUser
+                  - cognito-idp:AdminInitiateAuth
                 Resource: !GetAtt UserPool.Arn
   HostProfile:
     Type: AWS::IAM::InstanceProfile

@@ -13,7 +13,7 @@ aws cloudformation describe-stacks --stack-name deckfinder --query 'Stacks[0].Ou
 1. Launch an EC2 Linux host with Docker and the Docker Compose plugin, using the stack's **InstanceProfile**. Start with at least 8 GiB RAM for the two embedding processes and Solr. Require IMDSv2 and set its response hop limit to 2 so bridge-networked containers can retrieve the role credentials.
 2. Point the domain used in `SiteUrl` at the host. Allow public inbound 80/443 for Caddy and restrict administrative access. The Compose stack keeps FastAPI and Apache Solr on its internal network.
 3. Copy this repository to the host. Copy `.env.example` to `.env` and fill in the stack outputs. Set `DECKFINDER_HOST` to the hostname without a scheme or trailing slash. The build downloads the BGE weights once and packages them into the application image.
-4. In Cognito, create test accounts and add teacher accounts to the `teachers` group. Add student accounts to the `students` group. Search and download require membership in `teachers` or `students`; accounts in neither group are refused. Published decks are shared across all members of both groups. After changing group membership, the user must sign out and sign in again to get an updated token.
+4. Open the site and use **Create account** to make a teacher and a student account. Anyone who can reach the site can create either kind of account, so keep the demo site private or delete it after use.
 5. From the repository directory, run the following.
 
 ```sh

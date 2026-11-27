@@ -10,5 +10,5 @@
     }
     header X-Content-Type-Options "nosniff"
     header Referrer-Policy "no-referrer"
-    header Content-Security-Policy "default-src 'self'; connect-src 'self' https://*.amazoncognito.com; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+    header Content-Security-Policy "default-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
 }

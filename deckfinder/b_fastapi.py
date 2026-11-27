@@ -13,10 +13,10 @@ from pptx.exc import PackageNotFoundError
 
 from .b_aws_clients import BUCKET, s3
 from .b_cognito import member, router as account_router, teacher
-from .b_powerpoint import MAX_DECK_BYTES, Draft, open_deck, render_pptx
+from .b_powerpoint import MAX_DECK_BYTES, Draft, open_deck, render_pptx, slide_view
 from .b_s3_draft_images import image_keys, load_images, store_images
 from .b_solr_search import get_model, search, solr_request
-from .d_dynamodb import fetch_decks, get_record, list_owned_records, table
+from .d_dynamodb import fetch_decks, get_record, list_owned_records, list_ready_decks, table
 
 logging.basicConfig(level=logging.INFO)
 
@@ -169,6 +169,33 @@ def delete_deck(deck_id: str, user=Depends(teacher)):
         s3.delete_object(Bucket=BUCKET, Key=key)
     table.delete_item(Key={"id": item["id"]})
     return {"id": item["id"]}
+
+
+@app.get("/api/decks")
+def all_decks(user=Depends(member)):
+    """Every deck that is ready, newest first, so students can browse."""
+    return [public_fields(item) for item in list_ready_decks()]
+
+
+def ready_deck(deck_id):
+    item = get_record(deck_id)
+    if not item or item["status"] != "ready":
+        raise HTTPException(404, "Deck unavailable.")
+    return item
+
+
+@app.get("/api/decks/{deck_id}/slides")
+def deck_slides(deck_id: str, user=Depends(member)):
+    """The deck's slides, so it can be read in the browser without downloading it."""
+    item = ready_deck(deck_id)
+    response = s3.get_object(Bucket=BUCKET, Key=item["key"])
+    with response["Body"] as body:
+        data = body.read(MAX_DECK_BYTES + 1)
+    try:
+        slides = slide_view(data)
+    except (BadZipFile, PackageNotFoundError, XMLSyntaxError, ValueError, KeyError) as exc:
+        raise HTTPException(422, "This deck could not be opened for viewing. Download it instead.") from exc
+    return {**public_fields(item), "slides": slides}
 
 
 @app.get("/api/decks/{deck_id}/download")

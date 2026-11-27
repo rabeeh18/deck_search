@@ -11,7 +11,9 @@ from sentence_transformers import SentenceTransformer
 SOLR = os.getenv("SOLR_URL", "http://solr:8983/solr/decks")
 MODEL_ID = "BAAI/bge-small-en-v1.5"
 QUERY_PREFIX = "Represent this sentence for searching relevant passages: "
-MIN_COSINE = 0.55
+# Meaning-only matches below this similarity are treated as unrelated.
+# Tuned on the demo decks: unrelated topics scored up to 0.59, real matches 0.62 and above.
+MIN_COSINE = 0.62
 POOL = ThreadPoolExecutor(max_workers=4)
 logger = logging.getLogger(__name__)
 

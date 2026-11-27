@@ -96,3 +96,47 @@ def slide_chunks(data: bytes):
             yield number, index, title, " ".join(words[start:end])
             if end == len(words):
                 break
+
+
+def shape_parts(shapes):
+    """Walk a slide's shapes in order: text, tables (as rows of cells) and pictures."""
+    for shape in shapes:
+        if shape.shape_type == MSO_SHAPE_TYPE.GROUP:
+            yield from shape_parts(shape.shapes)
+        elif shape.shape_type == MSO_SHAPE_TYPE.PICTURE:
+            yield "picture", shape.image
+        elif shape.has_table:
+            yield "table", [[cell.text.strip() for cell in row.cells] for row in shape.table.rows]
+        elif shape.has_text_frame and shape.text.strip():
+            yield "text", shape.text.strip()
+
+
+def slide_view(data: bytes, image_budget: int = 8 * 1024 * 1024):
+    """Return each slide's title, text, tables and PNG/JPEG pictures, for viewing in the browser."""
+    slides = []
+    for number, slide in enumerate(open_deck(data).slides, 1):
+        placeholder = slide.shapes.title
+        title = placeholder.text.strip() if placeholder is not None else ""
+        texts, tables, images = [], [], []
+        for kind, value in shape_parts(slide.shapes):
+            if kind == "text":
+                texts.append(value)
+            elif kind == "table":
+                tables.append(value)
+            elif value.content_type in ("image/png", "image/jpeg"):
+                blob = value.blob
+                # Skip very large pictures so one deck can't make the page huge.
+                if len(blob) <= 1024 * 1024 and len(blob) <= image_budget:
+                    image_budget -= len(blob)
+                    images.append(f"data:{value.content_type};base64," + base64.b64encode(blob).decode("ascii"))
+        if title in texts:
+            texts.remove(title)
+        elif not title and texts:
+            # Slides made without a title placeholder: use the first line as the title.
+            first, _, rest = texts.pop(0).partition("\n")
+            title = first[:160]
+            if rest.strip():
+                texts.insert(0, rest.strip())
+        lines = [line.strip() for text in texts for line in text.splitlines() if line.strip()]
+        slides.append({"number": number, "title": title, "text": lines, "tables": tables, "images": images})
+    return slides

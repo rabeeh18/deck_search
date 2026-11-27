@@ -4,7 +4,7 @@ An AWS-hosted lecture library. Teachers can upload an existing PowerPoint or cre
 
 DeckFinder adapts MemoryLane's search pipeline. Apache Solr runs BM25 and vector nearest-neighbor searches in parallel, BGE generates the embeddings, and FastAPI fuses the rankings and returns one result per deck with a matching slide excerpt.
 
-- **Amazon Cognito** handles sign-in and the teacher and student roles.
+- **Amazon Cognito** stores accounts, signs users in and issues the tokens that carry the teacher and student roles.
 - **Amazon S3** stores PowerPoint files and draft slide images, and delivers downloads through expiring links.
 - **Amazon SQS** queues background indexing separately from the search API.
 - **Amazon DynamoDB** stores metadata, draft content, and processing status.
@@ -17,10 +17,10 @@ DeckFinder adapts MemoryLane's search pipeline. Apache Solr runs BM25 and vector
 | File | What it does |
 | --- | --- |
 | [`web/f_page.html`](web/f_page.html) | The page, including sign-up, search, upload, and the slide editor. |
-| [`web/f_actions.js`](web/f_actions.js) | Handles clicks and forms, signs in through Cognito, and calls the API. |
+| [`web/f_actions.js`](web/f_actions.js) | Handles clicks and forms, keeps the user signed in, shows the slide viewer, and calls the API. |
 | [`web/f_styles.css`](web/f_styles.css) | Controls how the page looks. |
 | [`deckfinder/b_fastapi.py`](deckfinder/b_fastapi.py) | Receives browser requests to upload, edit, publish, search, download, or delete decks. |
-| [`deckfinder/b_cognito.py`](deckfinder/b_cognito.py) | Creates accounts, checks sign-in tokens, and checks teacher and student permissions. |
+| [`deckfinder/b_cognito.py`](deckfinder/b_cognito.py) | Creates accounts, signs users in through Cognito, renews and checks sign-in tokens, and checks teacher and student permissions. |
 | [`deckfinder/b_aws_clients.py`](deckfinder/b_aws_clients.py) | Sets up the shared AWS connection and S3 client. |
 | [`deckfinder/b_powerpoint.py`](deckfinder/b_powerpoint.py) | Builds `.pptx` files from drafts and extracts text from slides. |
 | [`deckfinder/b_s3_draft_images.py`](deckfinder/b_s3_draft_images.py) | Saves draft images to S3 and loads them when a draft is opened. |
@@ -33,4 +33,4 @@ DeckFinder adapts MemoryLane's search pipeline. Apache Solr runs BM25 and vector
 
 [`deploy/aws.yaml`](deploy/aws.yaml) defines the AWS resources. [`compose.yaml`](compose.yaml) starts Caddy, FastAPI, the worker, and Solr on EC2.
 
-See [AWS deployment and demo instructions](deploy/README.md) for setup and benchmarking. Users create an account on the website, choosing student or teacher, and stay signed in on that browser until their sign-in expires or they sign out. The editor supports two layouts, text, PNG/JPEG images, and slide reordering. Teachers can delete their own drafts and decks, except while a deck is processing. Published decks can be searched and downloaded by accounts in the `teachers` or `students` group of the Cognito user pool. Indexing covers text embedded in slides and tables. Decks without searchable slide text are indexed using their title and course.
+See [AWS deployment and demo instructions](deploy/README.md) for setup and benchmarking. Users create an account on the website and choose student or teacher. The website sends sign-in details to FastAPI, which checks them with Cognito; the browser keeps the sign-in for up to 30 days. Students can browse all decks, search them, read them slide by slide in the browser, and download them. The editor supports two layouts, text, PNG/JPEG images, and slide reordering. Teachers can delete their own drafts and decks, except while a deck is processing. Published decks can be searched and downloaded by accounts in the `teachers` or `students` group of the Cognito user pool. Indexing covers text embedded in slides and tables. Decks without searchable slide text are indexed using their title and course.

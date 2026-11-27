@@ -2,7 +2,7 @@
 
 import os
 
-from boto3.dynamodb.conditions import Key
+from boto3.dynamodb.conditions import Attr, Key
 from fastapi import HTTPException
 
 from .b_aws_clients import SESSION
@@ -43,3 +43,16 @@ def fetch_decks(matches):
     if pending:
         raise HTTPException(503, "The deck library is busy. Try again shortly.")
     return records
+
+
+def list_ready_decks():
+    # A scan reads the whole table. That is fine at demo size; a larger library would use an index.
+    params = {"FilterExpression": Attr("status").eq("ready")}
+    items = []
+    while True:
+        page = table.scan(**params)
+        items.extend(page["Items"])
+        if "LastEvaluatedKey" not in page:
+            break
+        params["ExclusiveStartKey"] = page["LastEvaluatedKey"]
+    return sorted(items, key=lambda row: row["created_at"], reverse=True)
