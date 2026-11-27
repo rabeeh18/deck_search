@@ -10,4 +10,4 @@ DeckFinder adapts MemoryLane's search pipeline. Apache Solr runs BM25 and vector
 - **Amazon DynamoDB** stores metadata, draft content, and processing status.
 - **Amazon EC2** hosts the app, indexing worker, and private Apache Solr service.
 
-See [AWS deployment and demo instructions](deploy/README.md) for setup and benchmarking. The editor supports two layouts, text, PNG/JPEG images, and slide reordering. Published decks can be searched and downloaded by accounts in the `teachers` or `students` group of the Cognito user pool. Indexing covers text embedded in slides and tables. Decks without searchable slide text are indexed using their title and course.
+See [AWS deployment and demo instructions](deploy/README.md) for setup and benchmarking. The editor supports two layouts, text, PNG/JPEG images, and slide reordering. Teachers can delete their own drafts and decks, except while a deck is processing. Published decks can be searched and downloaded by accounts in the `teachers` or `students` group of the Cognito user pool. Indexing covers text embedded in slides and tables. Decks without searchable slide text are indexed using their title and course.

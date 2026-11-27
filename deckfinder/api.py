@@ -14,7 +14,7 @@ from pptx.exc import PackageNotFoundError
 
 from .auth import CLIENT, DOMAIN, current_user
 from .images import image_keys, load_images, store_images
-from .search import get_model, search
+from .search import get_model, search, solr_request
 from .settings import BUCKET, MAX_DECK_BYTES, SESSION, s3, table
 from .slides import Draft, open_deck, render_pptx
 
@@ -197,6 +197,28 @@ def find_decks(q: str = Query(min_length=1, max_length=300),
                            "slide_title": match.get("slide_title", ""),
                            "excerpt": match["content"][:420]})
     return ranked[:10]
+
+
+@app.delete("/api/decks/{deck_id}")
+def delete_deck(deck_id: str, user=Depends(teacher)):
+    """Delete one of the teacher's own drafts or decks."""
+    item = get_record(deck_id)
+    if not item or item["owner"] != user["id"]:
+        raise HTTPException(404, "Deck unavailable.")
+    if item["status"] == "processing":
+        # The worker could still be adding this deck to the search index.
+        raise HTTPException(409, "This deck is still processing. Try again shortly.")
+    # The record goes last, so a delete that fails partway can be retried.
+    if item["status"] == "draft":
+        keys = image_keys(stored_draft(item))
+    else:
+        solr_request("POST", "update", params={"commit": "true"},
+                     json={"delete": {"query": f'deck_id:"{item["id"]}"'}})
+        keys = {item["key"]}
+    for key in keys:
+        s3.delete_object(Bucket=BUCKET, Key=key)
+    table.delete_item(Key={"id": item["id"]})
+    return {"id": item["id"]}
 
 
 @app.get("/api/decks/{deck_id}/download")

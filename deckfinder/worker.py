@@ -48,7 +48,7 @@ def process(event, attempts):
             chunks = [(1, 0, "", item["title"])]
         for offset in range(0, len(chunks), 32):
             batch = chunks[offset:offset + 32]
-            passages = [f"{item['title']}\\n{item['course']}\\n{title}\\n{text}"
+            passages = [f"{item['title']}\n{item['course']}\n{title}\n{text}"
                         for _, _, title, text in batch]
             vectors = get_model().encode(passages, batch_size=32, normalize_embeddings=True)
             documents = [{

@@ -118,6 +118,10 @@ Resources:
       CallbackURLs: [!Ref SiteUrl]
       LogoutURLs: [!Ref SiteUrl]
       PreventUserExistenceErrors: ENABLED
+      # The app does not renew tokens, so one sign-in lasts through a long session.
+      AccessTokenValidity: 8
+      TokenValidityUnits:
+        AccessToken: hours
   HostRole:
     Type: AWS::IAM::Role
     Properties:
@@ -134,12 +138,12 @@ Resources:
             Version: "2012-10-17"
             Statement:
               - Effect: Allow
-                Action: [s3:PutObject, s3:GetObject]
+                Action: [s3:PutObject, s3:GetObject, s3:DeleteObject]
                 Resource:
                   - !Sub "${DeckBucket.Arn}/published/*"
                   - !Sub "${DeckBucket.Arn}/drafts/*"
               - Effect: Allow
-                Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:BatchGetItem]
+                Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:DeleteItem, dynamodb:BatchGetItem]
                 Resource: !GetAtt DeckTable.Arn
               - Effect: Allow
                 Action: dynamodb:Query

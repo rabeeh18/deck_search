@@ -127,6 +127,14 @@ async function loadLibrary() {
       editor.scrollIntoView({ behavior: "smooth" });
     }, true));
     if (entry.status === "ready") row.append(downloadButton(entry.id));
+    if (entry.status !== "processing") row.append(button("Delete", async () => {
+      if (!confirm('Delete "' + entry.title + '"? This cannot be undone.')) return;
+      await api("/decks/" + entry.id, { method: "DELETE" });
+      if (draftId === entry.id) resetDraft();
+      $("#results").replaceChildren();
+      await loadLibrary();
+      message("Deleted.");
+    }, true));
     library.append(row);
   }
 }
