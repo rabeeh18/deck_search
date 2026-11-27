@@ -21,6 +21,20 @@
       <button type="button" data-view="teacher" aria-pressed="false">Teacher workspace</button>
     </nav>
     <p id="notice" role="status" aria-live="polite"></p>
+    <form id="signup" class="panel" hidden>
+      <h2>Create account</h2>
+      <label>Username (lowercase) <input name="username" required pattern="[a-z0-9_.\-]{3,32}" autocomplete="username" autocapitalize="none"></label>
+      <label>Password <input name="password" type="password" required minlength="8" maxlength="99" autocomplete="new-password"></label>
+      <p class="muted">At least 8 characters, with uppercase, lowercase, a number and a symbol.</p>
+      <label>I am a
+        <select name="role">
+          <option value="student">Student</option>
+          <option value="teacher">Teacher</option>
+        </select>
+      </label>
+      <label id="teacher-code" hidden>Teacher code <input name="code" type="password" maxlength="100" autocomplete="off"></label>
+      <button>Create account</button>
+    </form>
     <section id="search">
       <form id="search-form" class="search-bar">
         <label class="sr" for="query">Search lecture decks</label>

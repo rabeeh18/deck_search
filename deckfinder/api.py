@@ -1,4 +1,6 @@
+import hmac
 import logging
+import os
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -7,18 +9,24 @@ from uuid import uuid4
 from zipfile import BadZipFile
 
 from boto3.dynamodb.conditions import Key
+from botocore.exceptions import ClientError
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.staticfiles import StaticFiles
 from lxml.etree import XMLSyntaxError
 from pptx.exc import PackageNotFoundError
+from pydantic import BaseModel, Field
 
-from .auth import CLIENT, DOMAIN, current_user
+from .auth import CLIENT, DOMAIN, POOL, current_user
 from .images import image_keys, load_images, store_images
 from .search import get_model, search, solr_request
 from .settings import BUCKET, MAX_DECK_BYTES, SESSION, s3, table
 from .slides import Draft, open_deck, render_pptx
 
 logging.basicConfig(level=logging.INFO)
+
+# Teacher sign-up is refused while this is unset.
+TEACHER_SIGNUP_CODE = os.getenv("TEACHER_SIGNUP_CODE", "")
+cognito = SESSION.client("cognito-idp")
 
 
 @asynccontextmanager
@@ -57,6 +65,41 @@ def now():
 @app.get("/api/config")
 def config():
     return {"domain": DOMAIN, "client": CLIENT}
+
+
+class Signup(BaseModel):
+    username: str = Field(pattern="^[a-z0-9_.-]{3,32}$")
+    password: str = Field(min_length=8, max_length=99)
+    role: str = Field(pattern="^(student|teacher)$")
+    code: str = Field(default="", max_length=100)
+
+
+@app.post("/api/signup", status_code=201)
+def signup(account: Signup):
+    if account.role == "teacher" and not (
+        TEACHER_SIGNUP_CODE
+        and hmac.compare_digest(account.code.encode(), TEACHER_SIGNUP_CODE.encode())
+    ):
+        raise HTTPException(403, "The teacher code is not correct.")
+    user = {"UserPoolId": POOL, "Username": account.username}
+    created = False
+    try:
+        cognito.admin_create_user(**user, TemporaryPassword=account.password, MessageAction="SUPPRESS")
+        created = True
+        # A permanent password lets the user sign in without being asked to change it.
+        cognito.admin_set_user_password(**user, Password=account.password, Permanent=True)
+        cognito.admin_add_user_to_group(**user, GroupName=account.role + "s")
+    except ClientError as exc:
+        if created:
+            # Don't leave a half-made account holding the username.
+            cognito.admin_delete_user(**user)
+        error = exc.response["Error"]["Code"]
+        if error == "UsernameExistsException":
+            raise HTTPException(409, "That username is taken.") from exc
+        if error in ("InvalidPasswordException", "InvalidParameterException"):
+            raise HTTPException(422, exc.response["Error"]["Message"]) from exc
+        raise
+    return {"username": account.username}
 
 
 @app.get("/api/me")

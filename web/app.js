@@ -93,10 +93,37 @@ async function completeSignIn() {
   sessionStorage.setItem("deckfinder.token", token);
 }
 
+const signupForm = $("#signup");
+
+function showSignedOutButtons() {
+  $("#account").replaceChildren(
+    button("Create account", () => { signupForm.hidden = !signupForm.hidden; }, true),
+    " ",
+    button("Sign in", signIn));
+}
+
+signupForm.elements.role.addEventListener("change", (event) => {
+  $("#teacher-code").hidden = event.target.value !== "teacher";
+});
+
+signupForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  perform($("button", signupForm), async () => {
+    await api("/signup", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(Object.fromEntries(new FormData(signupForm))),
+    });
+    signupForm.reset();
+    signupForm.hidden = true;
+    $("#teacher-code").hidden = true;
+    message("Account created. Click Sign in.");
+  });
+});
+
 function clearSession() {
   token = null;
   sessionStorage.removeItem("deckfinder.token");
-  $("#account").replaceChildren(button("Sign in", signIn));
+  showSignedOutButtons();
   $("#tabs").hidden = true;
   switchView("search");
   resultList.replaceChildren();
@@ -292,7 +319,7 @@ editor.addEventListener("submit", (event) => {
 
 async function init() {
   cfg = await api("/config");
-  $("#account").replaceChildren(button("Sign in", signIn));
+  showSignedOutButtons();
   resetDraft();
   await completeSignIn();
   if (!token) return;
