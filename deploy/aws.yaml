@@ -135,7 +135,9 @@ Resources:
             Statement:
               - Effect: Allow
                 Action: [s3:PutObject, s3:GetObject]
-                Resource: !Sub "${DeckBucket.Arn}/published/*"
+                Resource:
+                  - !Sub "${DeckBucket.Arn}/published/*"
+                  - !Sub "${DeckBucket.Arn}/drafts/*"
               - Effect: Allow
                 Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:BatchGetItem]
                 Resource: !GetAtt DeckTable.Arn

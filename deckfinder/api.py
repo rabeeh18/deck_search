@@ -1,4 +1,3 @@
-import json
 import logging
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -14,6 +13,7 @@ from lxml.etree import XMLSyntaxError
 from pptx.exc import PackageNotFoundError
 
 from .auth import CLIENT, DOMAIN, current_user
+from .images import image_keys, load_images, store_images
 from .search import get_model, search
 from .settings import BUCKET, MAX_DECK_BYTES, SESSION, s3, table
 from .slides import Draft, open_deck, render_pptx
@@ -36,6 +36,12 @@ def teacher(user=Depends(current_user)):
     return user
 
 
+def member(user=Depends(current_user)):
+    if not (user["teacher"] or user["student"]):
+        raise HTTPException(403, "A teacher or student account is required.")
+    return user
+
+
 def get_record(record_id):
     return table.get_item(Key={"id": record_id}, ConsistentRead=True).get("Item")
 
@@ -55,7 +61,7 @@ def config():
 
 @app.get("/api/me")
 def me(user=Depends(current_user)):
-    return {"teacher": user["teacher"]}
+    return {"teacher": user["teacher"], "student": user["student"]}
 
 
 @app.get("/api/library")
@@ -78,10 +84,18 @@ def owned_draft(draft_id, user):
     return item
 
 
-def save_draft(draft, owner, draft_id, created_at):
-    data = draft.model_dump_json()
+def stored_draft(item):
+    return Draft.model_validate_json(item["draft"])
+
+
+def save_draft(draft, owner, draft_id, created_at, saved_images=frozenset()):
+    try:
+        stored = store_images(draft, draft_id, saved_images)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    data = stored.model_dump_json()
     if len(data.encode("utf-8")) > 340_000:
-        raise HTTPException(413, "Draft too large. Use smaller slide images.")
+        raise HTTPException(413, "Draft too large. Shorten the slide text.")
     table.put_item(Item={
         "id": draft_id, "owner": owner, "status": "draft", "title": draft.title,
         "course": draft.course, "created_at": created_at, "draft": data,
@@ -96,13 +110,14 @@ def create_draft(draft: Draft, user=Depends(teacher)):
 
 @app.get("/api/drafts/{draft_id}")
 def load_draft(draft_id: str, user=Depends(teacher)):
-    return json.loads(owned_draft(draft_id, user)["draft"])
+    return load_images(stored_draft(owned_draft(draft_id, user)))
 
 
 @app.put("/api/drafts/{draft_id}")
 def update_draft(draft_id: str, draft: Draft, user=Depends(teacher)):
     prior = owned_draft(draft_id, user)
-    return save_draft(draft, user["id"], draft_id, prior["created_at"])
+    return save_draft(draft, user["id"], draft_id, prior["created_at"],
+                      image_keys(stored_draft(prior)))
 
 
 def publish(data, title, course, owner):
@@ -142,7 +157,7 @@ def upload(file: UploadFile = File(), title: str = Form(min_length=1, max_length
 
 @app.post("/api/drafts/{draft_id}/publish", status_code=202)
 def publish_draft(draft_id: str, user=Depends(teacher)):
-    draft = Draft.model_validate_json(owned_draft(draft_id, user)["draft"])
+    draft = load_images(stored_draft(owned_draft(draft_id, user)))
     try:
         data = render_pptx(draft)
     except ValueError as exc:
@@ -155,7 +170,7 @@ def fetch_decks(matches):
         return {}
     keys = [{"id": row["deck_id"]} for row in matches]
     dynamo = SESSION.resource("dynamodb")
-    pending = {table.name: {"Keys": keys, "ConsistentRead": True}}
+    pending = {table.name: {"Keys": keys}}
     records = {}
     for _ in range(4):
         if not pending:
@@ -171,7 +186,7 @@ def fetch_decks(matches):
 @app.get("/api/search")
 def find_decks(q: str = Query(min_length=1, max_length=300),
                mode: str = Query(default="hybrid", pattern="^(hybrid|keyword|vector)$"),
-               user=Depends(current_user)):
+               user=Depends(member)):
     matches = search(q.strip(), mode) if q.strip() else []
     records = fetch_decks(matches)
     ranked = []
@@ -185,7 +200,7 @@ def find_decks(q: str = Query(min_length=1, max_length=300),
 
 
 @app.get("/api/decks/{deck_id}/download")
-def download(deck_id: str, user=Depends(current_user)):
+def download(deck_id: str, user=Depends(member)):
     item = get_record(deck_id)
     if not item or item["status"] != "ready":
         raise HTTPException(404, "Deck unavailable.")

@@ -290,6 +290,9 @@ async function init() {
   if (!token) return;
   const profile = await api("/me");
   $("#tabs").hidden = !profile.teacher;
+  if (!profile.teacher && !profile.student) {
+    message("Your account is not in the teachers or students group. Ask an administrator for access.", true);
+  }
   $("#account").replaceChildren(button("Sign out", () => {
     clearSession();
     const params = new URLSearchParams({ client_id: cfg.client, logout_uri: location.origin + "/" });

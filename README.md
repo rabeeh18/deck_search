@@ -4,10 +4,10 @@ An AWS-hosted lecture library. Teachers can upload an existing PowerPoint or cre
 
 DeckFinder adapts MemoryLane's search pipeline. Apache Solr runs BM25 and vector nearest-neighbor searches in parallel, BGE generates the embeddings, and FastAPI fuses the rankings and returns one result per deck with a matching slide excerpt.
 
-- **Amazon Cognito** handles sign-in and teacher roles.
-- **Amazon S3** stores PowerPoint files and delivers downloads through expiring links.
+- **Amazon Cognito** handles sign-in and the teacher and student roles.
+- **Amazon S3** stores PowerPoint files and draft slide images, and delivers downloads through expiring links.
 - **Amazon SQS** queues background indexing separately from the search API.
 - **Amazon DynamoDB** stores metadata, draft content, and processing status.
 - **Amazon EC2** hosts the app, indexing worker, and private Apache Solr service.
 
-See [AWS deployment and demo instructions](deploy/README.md) for setup and benchmarking. The editor supports two layouts, text, PNG/JPEG images, and slide reordering. Published decks are searchable by authenticated accounts in the same Cognito user pool. Indexing covers text embedded in slides and tables. Decks without searchable slide text are indexed using their title and course.
+See [AWS deployment and demo instructions](deploy/README.md) for setup and benchmarking. The editor supports two layouts, text, PNG/JPEG images, and slide reordering. Published decks can be searched and downloaded by accounts in the `teachers` or `students` group of the Cognito user pool. Indexing covers text embedded in slides and tables. Decks without searchable slide text are indexed using their title and course.

@@ -13,7 +13,7 @@ aws cloudformation describe-stacks --stack-name deckfinder --query 'Stacks[0].Ou
 1. Launch an EC2 Linux host with Docker and the Docker Compose plugin, using the stack's **InstanceProfile**. Start with at least 8 GiB RAM for the two embedding processes and Solr. Require IMDSv2 and set its response hop limit to 2 so bridge-networked containers can retrieve the role credentials.
 2. Point the domain used in `SiteUrl` at the host. Allow public inbound 80/443 for Caddy and restrict administrative access. The Compose stack keeps FastAPI and Apache Solr on its internal network.
 3. Copy this repository to the host. Copy `.env.example` to `.env` and fill in the stack outputs. Set `DECKFINDER_HOST` to the hostname without a scheme or trailing slash. The build downloads the BGE weights once and packages them into the application image.
-4. In Cognito, create test accounts and add teacher accounts to the `teachers` group. Students can be placed in the `students` group. This version treats published decks as shared across authenticated accounts in this pool.
+4. In Cognito, create test accounts and add teacher accounts to the `teachers` group. Add student accounts to the `students` group. Search and download require membership in `teachers` or `students`; accounts in neither group are refused. Published decks are shared across all members of both groups. After changing group membership, the user must sign out and sign in again to get an updated token.
 5. From the repository directory, run the following.
 
 ```sh
@@ -44,6 +44,8 @@ Put your lecture PowerPoints beside a JSON manifest with the following shape. Li
 }
 ```
 
-Run `python scripts/demo.py https://decks.example.edu path/to/manifest.json` in an environment with `requests` installed. Set `DECKFINDER_TEACHER_TOKEN` and `DECKFINDER_STUDENT_TOKEN` locally to current Cognito access tokens from the corresponding browser sessions. The script submits uploads, polls indexing status, measures p95 student search latency during processing, compares top-five hit rate across retrieval modes, and checks an S3 download. Indexing timings include polling delay. Run against a dedicated demo stack so previous uploads do not affect relevance results.
+Run `python scripts/demo.py https://decks.example.edu path/to/manifest.json` in an environment with `requests` installed. Set `DECKFINDER_TEACHER_TOKEN` and `DECKFINDER_STUDENT_TOKEN` locally to current Cognito access tokens from the corresponding browser sessions. The student account must be in the `students` group. The script submits uploads, polls indexing status, measures p95 student search latency during processing, compares top-five hit rate across retrieval modes, and checks an S3 download. Indexing timings include polling delay. Run against a dedicated demo stack so previous uploads do not affect relevance results.
+
+When upgrading an existing deployment, run the `aws cloudformation deploy` command again before starting the new containers, so the host role can access `drafts/` in the bucket. Then rebuild the image and recreate all services, including `gateway`, with `docker compose build api` and `docker compose up -d --force-recreate`. Add existing student accounts to the `students` group. Older drafts that contain inline images still open, and their images move to S3 the next time they are saved. Draft images are stored under `drafts/`. Images that are replaced or removed stay in the bucket.
 
 The CloudFormation stack retains the S3 bucket and DynamoDB table on deletion. The EC2 instance and its volumes are managed separately.

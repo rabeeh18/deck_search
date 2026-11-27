@@ -26,4 +26,5 @@ def current_user(authorization: str = Header(default="")) -> dict:
             raise jwt.InvalidTokenError("Unexpected token audience or type")
     except jwt.PyJWTError as exc:
         raise HTTPException(401, "Your sign-in has expired or is invalid.") from exc
-    return {"id": claims["sub"], "teacher": "teachers" in claims.get("cognito:groups", [])}
+    groups = claims.get("cognito:groups", [])
+    return {"id": claims["sub"], "teacher": "teachers" in groups, "student": "students" in groups}
