@@ -8,8 +8,8 @@ import binascii
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 
-from .settings import BUCKET, s3
-from .slides import Draft
+from .b_aws_clients import BUCKET, s3
+from .b_powerpoint import Draft
 
 # Data URL prefix -> (content type, extension, leading bytes of a valid file)
 TYPES = {

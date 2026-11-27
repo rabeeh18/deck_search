@@ -22,7 +22,7 @@ services:
       retries: 20
   schema:
     <<: *app
-    command: ["python", "-m", "deckfinder.search"]
+    command: ["python", "-m", "deckfinder.b_solr_search"]
     depends_on:
       solr:
         condition: service_healthy
@@ -38,7 +38,7 @@ services:
         condition: service_completed_successfully
   worker:
     <<: *app
-    command: ["python", "-m", "deckfinder.worker"]
+    command: ["python", "-m", "deckfinder.b_indexing_worker"]
     environment:
       OMP_NUM_THREADS: ${WORKER_EMBEDDING_THREADS:-1}
       MKL_NUM_THREADS: ${WORKER_EMBEDDING_THREADS:-1}

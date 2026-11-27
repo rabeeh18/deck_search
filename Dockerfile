@@ -8,4 +8,4 @@ RUN pip install --no-cache-dir torch --index-url https://download.pytorch.org/wh
 ENV HF_HUB_OFFLINE=1
 COPY deckfinder ./deckfinder
 COPY web ./web
-CMD ["uvicorn", "deckfinder.api:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "deckfinder.b_fastapi:app", "--host", "0.0.0.0", "--port", "8000"]

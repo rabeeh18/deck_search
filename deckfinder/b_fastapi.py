@@ -1,6 +1,4 @@
-import hmac
 import logging
-import os
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -8,25 +6,19 @@ from urllib.parse import quote
 from uuid import uuid4
 from zipfile import BadZipFile
 
-from boto3.dynamodb.conditions import Key
-from botocore.exceptions import ClientError
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFile
-from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse
 from lxml.etree import XMLSyntaxError
 from pptx.exc import PackageNotFoundError
-from pydantic import BaseModel, Field
 
-from .auth import CLIENT, DOMAIN, POOL, current_user
-from .images import image_keys, load_images, store_images
-from .search import get_model, search, solr_request
-from .settings import BUCKET, MAX_DECK_BYTES, SESSION, s3, table
-from .slides import Draft, open_deck, render_pptx
+from .b_aws_clients import BUCKET, s3
+from .b_cognito import member, router as account_router, teacher
+from .b_powerpoint import MAX_DECK_BYTES, Draft, open_deck, render_pptx
+from .b_s3_draft_images import image_keys, load_images, store_images
+from .b_solr_search import get_model, search, solr_request
+from .d_dynamodb import fetch_decks, get_record, list_owned_records, table
 
 logging.basicConfig(level=logging.INFO)
-
-# Teacher sign-up is refused while this is unset.
-TEACHER_SIGNUP_CODE = os.getenv("TEACHER_SIGNUP_CODE", "")
-cognito = SESSION.client("cognito-idp")
 
 
 @asynccontextmanager
@@ -36,22 +28,8 @@ async def lifespan(app):
 
 
 app = FastAPI(title="DeckFinder", lifespan=lifespan)
-
-
-def teacher(user=Depends(current_user)):
-    if not user["teacher"]:
-        raise HTTPException(403, "A teacher account is required.")
-    return user
-
-
-def member(user=Depends(current_user)):
-    if not (user["teacher"] or user["student"]):
-        raise HTTPException(403, "A teacher or student account is required.")
-    return user
-
-
-def get_record(record_id):
-    return table.get_item(Key={"id": record_id}, ConsistentRead=True).get("Item")
+app.include_router(account_router)
+WEB = Path(__file__).resolve().parent.parent / "web"
 
 
 def public_fields(item):
@@ -62,62 +40,9 @@ def now():
     return datetime.now(timezone.utc).isoformat()
 
 
-@app.get("/api/config")
-def config():
-    return {"domain": DOMAIN, "client": CLIENT}
-
-
-class Signup(BaseModel):
-    username: str = Field(pattern="^[a-z0-9_.-]{3,32}$")
-    password: str = Field(min_length=8, max_length=99)
-    role: str = Field(pattern="^(student|teacher)$")
-    code: str = Field(default="", max_length=100)
-
-
-@app.post("/api/signup", status_code=201)
-def signup(account: Signup):
-    if account.role == "teacher" and not (
-        TEACHER_SIGNUP_CODE
-        and hmac.compare_digest(account.code.encode(), TEACHER_SIGNUP_CODE.encode())
-    ):
-        raise HTTPException(403, "The teacher code is not correct.")
-    user = {"UserPoolId": POOL, "Username": account.username}
-    created = False
-    try:
-        cognito.admin_create_user(**user, TemporaryPassword=account.password, MessageAction="SUPPRESS")
-        created = True
-        # A permanent password lets the user sign in without being asked to change it.
-        cognito.admin_set_user_password(**user, Password=account.password, Permanent=True)
-        cognito.admin_add_user_to_group(**user, GroupName=account.role + "s")
-    except ClientError as exc:
-        if created:
-            # Don't leave a half-made account holding the username.
-            cognito.admin_delete_user(**user)
-        error = exc.response["Error"]["Code"]
-        if error == "UsernameExistsException":
-            raise HTTPException(409, "That username is taken.") from exc
-        if error in ("InvalidPasswordException", "InvalidParameterException"):
-            raise HTTPException(422, exc.response["Error"]["Message"]) from exc
-        raise
-    return {"username": account.username}
-
-
-@app.get("/api/me")
-def me(user=Depends(current_user)):
-    return {"teacher": user["teacher"], "student": user["student"]}
-
-
 @app.get("/api/library")
 def library(user=Depends(teacher)):
-    params = {"IndexName": "owner", "KeyConditionExpression": Key("owner").eq(user["id"])}
-    items = []
-    while True:
-        page = table.query(**params)
-        items.extend(map(public_fields, page["Items"]))
-        if "LastEvaluatedKey" not in page:
-            break
-        params["ExclusiveStartKey"] = page["LastEvaluatedKey"]
-    return sorted(items, key=lambda row: row["created_at"], reverse=True)
+    return [public_fields(item) for item in list_owned_records(user["id"])]
 
 
 def owned_draft(draft_id, user):
@@ -208,24 +133,6 @@ def publish_draft(draft_id: str, user=Depends(teacher)):
     return publish(data, draft.title, draft.course, user["id"])
 
 
-def fetch_decks(matches):
-    if not matches:
-        return {}
-    keys = [{"id": row["deck_id"]} for row in matches]
-    dynamo = SESSION.resource("dynamodb")
-    pending = {table.name: {"Keys": keys}}
-    records = {}
-    for _ in range(4):
-        if not pending:
-            return records
-        response = dynamo.batch_get_item(RequestItems=pending)
-        records.update({row["id"]: row for row in response["Responses"].get(table.name, [])})
-        pending = response.get("UnprocessedKeys", {})
-    if pending:
-        raise HTTPException(503, "The deck library is busy. Try again shortly.")
-    return records
-
-
 @app.get("/api/search")
 def find_decks(q: str = Query(min_length=1, max_length=300),
                mode: str = Query(default="hybrid", pattern="^(hybrid|keyword|vector)$"),
@@ -275,4 +182,17 @@ def download(deck_id: str, user=Depends(member)):
     }, ExpiresIn=180)}
 
 
-app.mount("/", StaticFiles(directory=Path(__file__).parent.parent / "web", html=True))
+@app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
+@app.api_route("/index.html", methods=["GET", "HEAD"], include_in_schema=False)
+def frontend_page():
+    return FileResponse(WEB / "f_page.html", media_type="text/html")
+
+
+@app.api_route("/app.js", methods=["GET", "HEAD"], include_in_schema=False)
+def frontend_script():
+    return FileResponse(WEB / "f_actions.js", media_type="text/javascript")
+
+
+@app.api_route("/styles.css", methods=["GET", "HEAD"], include_in_schema=False)
+def frontend_styles():
+    return FileResponse(WEB / "f_styles.css", media_type="text/css")

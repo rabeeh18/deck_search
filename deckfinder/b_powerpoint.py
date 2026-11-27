@@ -9,6 +9,8 @@ from pptx.enum.text import MSO_AUTO_SIZE
 from pptx.util import Inches, Pt
 from pydantic import BaseModel, Field
 
+MAX_DECK_BYTES = 25 * 1024 * 1024
+
 
 class Slide(BaseModel):
     title: str = Field(default="", max_length=160)

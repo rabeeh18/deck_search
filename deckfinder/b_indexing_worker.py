@@ -6,9 +6,10 @@ from urllib.parse import unquote_plus
 
 from botocore.exceptions import ClientError
 
-from .search import get_model, solr_request
-from .settings import BUCKET, MAX_DECK_BYTES, SESSION, s3, table
-from .slides import slide_chunks
+from .b_aws_clients import BUCKET, SESSION, s3
+from .b_powerpoint import MAX_DECK_BYTES, slide_chunks
+from .b_solr_search import get_model, solr_request
+from .d_dynamodb import get_record, table
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -33,7 +34,7 @@ def process(event, attempts):
     if bucket != BUCKET or not key.startswith("published/") or not key.endswith(".pptx"):
         return
     deck_id = key.removeprefix("published/").removesuffix(".pptx")
-    item = table.get_item(Key={"id": deck_id}, ConsistentRead=True).get("Item")
+    item = get_record(deck_id)
     if not item or item.get("key") != key or item["status"] == "ready":
         return
     start = perf_counter()
