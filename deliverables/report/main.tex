@@ -1,0 +1,281 @@
+\documentclass{tietreport}
+
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{xcolor}
+\usepackage{float}
+\usepackage{enumitem}
+\usepackage{rotating}
+\usepackage[
+  style=numeric,
+  backend=biber,
+  sorting=none,
+  maxnames=3,
+  doi=false,
+  isbn=false,
+  url=false,
+  eprint=false
+]{biblatex}
+\addbibresource{references.bib}
+\renewcommand*{\bibfont}{\footnotesize}
+
+% Sections without chapters, numbered 1, 2, 3 ...
+\renewcommand{\thesection}{\arabic{section}}
+\setlist{itemsep=1pt, topsep=3pt}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+
+\TitlePageHeader{%
+  UCS531 - Cloud Computing%
+}
+
+\ProjectTitle{%
+  DeckFinder%
+}
+
+\ProjectSubTitle{%
+  A Cloud-Hosted Platform to Create, Share and Study Lecture Slides on AWS%
+}
+
+\author{%
+  \texttt{1024030716} Rabeeh Ahmad \\
+  \texttt{1024030719} Ishan Singhania \\
+  \texttt{1024030672} Nikhil Khosla%
+}
+
+\TitlePageSubText{%
+  BE Third Year, CSE%
+}
+
+\AdvisorName{%
+  Dr. V. P. Singh%
+}
+
+\TitlePageFooterText{{%
+    \large Project Report \\[0.2cm]
+    \bfseries Computer Science and Engineering
+    Department%
+  } \\[0.15cm]
+  Thapar Institute of Engineering and Technology,
+  Patiala%
+}
+
+\begin{document}
+
+\maketitle
+
+% ==================================================
+\section{Introduction}
+% ==================================================
+
+Lecture slides are scattered across learning portals, chat groups
+and email, and teachers have no single place to make and share
+them. When students revise, they remember an idea but not the
+lecture it came from, so they open deck after deck. DeckFinder is a
+web platform where teachers \textbf{create or upload} decks once,
+and students \textbf{find, read and download} them, searching by
+topic or by a question in their own words.
+
+The project's cloud objectives were to:
+\begin{enumerate}[nosep]
+  \item keep uploads fast with an event-driven background pipeline;
+  \item store files, records and the search index in services
+        suited to each kind of data;
+  \item separate teacher and student roles, with least privilege;
+  \item make the infrastructure repeatable through code; and
+  \item run within the AWS free tier.
+\end{enumerate}
+
+% ==================================================
+\section{Cloud Architecture}
+% ==================================================
+
+DeckFinder follows a client--server model (Figure~\ref{fig:arch}).
+The \textbf{client} is a single HTML and JavaScript page. The
+\textbf{server} is one Amazon EC2 instance running four Docker
+containers: Caddy (the HTTPS front door), the FastAPI application,
+an indexing worker and the Apache Solr search engine. Everything
+the server must not lose, and everything that scales independently
+of it, lives in managed AWS services. Table~\ref{tab:services} lists
+each service, its job and the alternative it was chosen over.
+
+\begin{sidewaysfigure}
+  \centering
+  \includegraphics[width=\textheight]{architecture.pdf}
+  \caption{DeckFinder on AWS. Numbers follow a deck from a teacher's
+  upload to a student's download.}
+  \label{fig:arch}
+\end{sidewaysfigure}
+
+\begin{table}[!t]
+\centering
+\footnotesize
+\renewcommand{\arraystretch}{1.12}
+\begin{tabularx}{\textwidth}{@{}L{2.2cm}L{3.9cm}Y@{}}
+\toprule
+\textbf{Service} & \textbf{Job} & \textbf{Why it, not the alternative} \\
+\midrule
+EC2 + EBS & Runs the four containers; EBS keeps the Solr index & Solr and the 130 MB embedding model need a long-running process with memory and a persistent disk. Lambda's short-lived, stateless functions do not fit. \\
+S3 & PowerPoints and draft images & Durable object storage with no disk to size; presigned links let S3, not the server, deliver downloads. An EBS disk would tie files to one instance. \\
+DynamoDB & Deck records, drafts, status & Lookups are by ID or by owner, so a key--value store with one index is enough. Unlike RDS, there is no database server to run, and on-demand billing fits uneven traffic. \\
+SQS & Indexing jobs and a dead-letter queue & A durable buffer between upload and indexing that retries failures. Indexing inside the request would block it. \\
+Cognito & Accounts, roles (groups), signed tokens & Password storage, hashing and token signing are handled by AWS; the app stores no passwords. \\
+IAM & Least-privilege role for the instance & Temporary credentials; no access keys on the server. \\
+CloudFormation & Creates the bucket, queues, table, user pool and role & Infrastructure as code: repeatable, and changes are reviewed before they are applied. \\
+\bottomrule
+\end{tabularx}
+\caption{AWS services, their jobs and why each was chosen.}
+\label{tab:services}
+\end{table}
+
+% ==================================================
+\section{Cloud Design}
+% ==================================================
+
+\subsection{Event-Driven Processing}
+
+Indexing a deck means reading every slide, splitting the text into
+passages and turning each passage into a vector, which can take
+seconds. DeckFinder therefore returns from an upload as soon as the
+file is safe. The API records the deck in DynamoDB as
+\texttt{processing} and writes the file to the \texttt{published/}
+prefix in S3. An S3 \emph{event notification} sends a message to
+SQS; an SQS queue policy allows only this bucket in this account to
+send it. The worker \emph{long-polls} the queue, indexes the deck
+in Solr and marks it \texttt{ready}.
+
+This decoupling gives three cloud properties. \textbf{Durability:}
+a job waits in SQS if the worker is down. \textbf{Retry:} a
+900-second visibility timeout hides a job from other workers while
+it runs; if it fails, it reappears, and after four attempts it
+moves to a \emph{dead-letter queue} for inspection. \textbf{Safe
+repeats:} SQS delivers at least once, so the worker is idempotent:
+Solr document IDs are built from the deck and slide numbers, and a
+DynamoDB \emph{conditional write} never changes a \texttt{ready}
+deck. Adding workers on the same queue increases throughput with no
+code change.
+
+\subsection{Choosing the Right Data Store}
+
+Each kind of data lives where it fits best. \textbf{Files} go to
+S3: PowerPoints of up to 25 MB and editor images under
+\texttt{drafts/}. Images were moved out of DynamoDB because an item
+is limited to 400 KB. \textbf{Records} go to DynamoDB: one table,
+keyed by deck ID, with a global secondary index on the owner for a
+teacher's list, strongly consistent reads where a stale status would
+matter, and eventually consistent batch reads for search, at half
+the read cost. \textbf{The search index} lives in Solr on the EBS
+disk. It holds BM25 text~\cite{robertson2009bm25} and
+384-dimensional BGE vectors~\cite{xiao2023cpack}, merged with
+Reciprocal Rank Fusion~\cite{cormack2009rrf}. Because the original
+files stay in S3, the index can always be rebuilt.
+
+Downloads use \emph{presigned URLs}. The bucket blocks all public
+access; the API checks the user and signs a link valid for 180
+seconds, and the browser downloads directly from S3. File traffic
+never passes through the server, so a class downloading before an
+exam does not slow searches down.
+
+\subsection{Identity and Least Privilege}
+
+Users and the server are secured separately. For \textbf{users},
+the website sends sign-up and sign-in details to the API, which
+uses Cognito's admin APIs: it creates the user, adds them to the
+\texttt{teachers} or \texttt{students} group, and signs them in.
+Cognito returns signed JSON Web Tokens. On every request the API
+verifies the token's signature against Cognito's public keys and
+reads the group to decide what the user may do. Access tokens last
+eight hours and renew silently with a 30-day refresh token.
+
+For the \textbf{server}, an IAM role reaches the instance through an
+instance profile, and IMDSv2 delivers its temporary credentials,
+which rotate automatically. The role allows only the calls the code
+makes: S3 get, put and delete under \texttt{published/} and
+\texttt{drafts/}; DynamoDB item operations on one table and queries
+on its owner index; SQS receive and delete on one queue; and five
+Cognito admin actions on one user pool. The security group allows
+web traffic only on ports 80 and 443, and SSH only from EC2
+Instance Connect, so Solr and the API are never exposed directly.
+
+\subsection{HTTPS and Content Delivery: CloudFront}
+
+Browsers require HTTPS, and the team did not want to buy a domain.
+\textbf{Amazon CloudFront was the chosen design}: every
+distribution comes with a free \texttt{*.cloudfront.net} address and
+certificate, it serves users from edge locations close to them, and
+the EC2 security group can be limited to CloudFront's managed
+prefix list so the origin is reachable only through it. It was
+configured to pass API requests through uncached, with all methods
+and the \texttt{Authorization} header.
+
+AWS refused to create the distribution because the new account had
+not yet been verified (``your account must be verified before you
+can add new CloudFront resources''). The design also had a weakness:
+the link from CloudFront to EC2 would have been plain HTTP unless
+CloudFront VPC origins were added. The deployed fallback keeps HTTPS
+end to end at no cost. A free DuckDNS name points to the instance's
+Elastic IP, and Caddy obtains and renews a Let's Encrypt certificate
+automatically. Once the account is verified, CloudFront can be
+placed in front without code changes, adding edge delivery and
+origin protection.
+
+\subsection{Infrastructure as Code}
+
+One CloudFormation template (\texttt{deploy/aws.yaml}) creates the
+S3 bucket, both SQS queues and the queue policy, the DynamoDB table,
+the Cognito user pool, groups and app client, and the IAM role.
+Updates are applied
+through \emph{change sets}: each change was reviewed to confirm
+resources would be modified, not replaced, before it was applied.
+The bucket and table carry a retain policy, so deleting the stack
+cannot delete data.
+
+% ==================================================
+\section{Deployment and Operation}
+% ==================================================
+
+The system runs in Mumbai (\texttt{ap-south-1}) on an
+\texttt{m7i-flex.large} instance (2 vCPUs, 8 GiB) with a 30 GiB gp3
+EBS volume and an Elastic IP. Docker Compose restarts every
+container after a reboot; a stop and start brought the site back at
+the same address with no manual steps. A release is a code pull,
+an image rebuild and a stack update when permissions change. The
+instance is free-tier eligible, the managed services bill per use,
+and a zero-spend AWS Budget alerts on any charge.
+
+% ==================================================
+\section{Testing and Results}
+% ==================================================
+
+The workflow was tested end to end on a local replica built from
+the same container images, with AWS emulated by Moto; the AWS
+deployment was checked for its certificate, container health and
+restart recovery. Sign-up signed users in at once and sign-in
+survived reloads, with expired tokens renewed silently. A deck made
+in the editor, with two images, was saved, reopened, published and
+downloaded intact. An uploaded deck's S3 event reached SQS, and a
+three-slide deck was searchable in about 0.6 seconds. A paraphrased
+question found the right slide, unrelated queries returned nothing,
+and the viewer showed slide text, tables and pictures. Students were
+refused on teacher endpoints, and deleting a deck removed it from
+S3, DynamoDB and Solr.
+
+% ==================================================
+\section{Conclusion}
+% ==================================================
+
+Managed AWS services turn a single server into a reliable platform:
+S3 events and SQS decouple uploads from processing, each kind of
+data sits in the store suited to it, and Cognito and IAM separate
+who may do what. The limits are one EC2 instance, no automated Solr
+backup and open teacher sign-up. Next come CloudFront, CloudWatch
+alarms on the dead-letter queue, EBS snapshots, teacher approval,
+and Auto Scaling behind a load balancer with search on Amazon
+OpenSearch Service.
+
+\section*{References}
+\printbibliography[heading=none]
+
+\end{document}

@@ -1,0 +1,81 @@
+\documentclass[tikz,border=8pt]{standalone}
+\usepackage[T1]{fontenc}
+\usepackage{helvet}
+\renewcommand{\familydefault}{\sfdefault}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,calc}
+\definecolor{front}{HTML}{2563EB}
+\definecolor{compute}{HTML}{D97706}
+\definecolor{data}{HTML}{059669}
+\definecolor{support}{HTML}{7C3AED}
+\definecolor{edge}{HTML}{334155}
+\tikzset{
+  box/.style={draw=#1, fill=#1!8, line width=1pt, rounded corners=4pt, align=center,
+              minimum width=3.6cm, minimum height=1.35cm, font=\small},
+  flow/.style={-{Stealth[length=2.6mm]}, line width=0.9pt, draw=edge},
+  lab/.style={font=\scriptsize, fill=white, inner sep=1.5pt, text=edge, align=center},
+}
+\begin{document}
+\begin{tikzpicture}
+
+% ---------- frontend ----------
+\node[box=front, minimum height=2.1cm] (browser) at (0,7.6)
+  {\textbf{Web browser}\\[1pt]Teacher or student\\\scriptsize HTML + JavaScript page};
+\node[box=support, minimum width=3.2cm, minimum height=1.1cm] (dns) at (0,11.0)
+  {\textbf{DuckDNS}\\\scriptsize free domain name};
+
+% ---------- EC2 and its containers ----------
+\node[box=compute] (caddy) at (6.4,7.6) {\textbf{Caddy}\\\scriptsize HTTPS, Let's Encrypt};
+\node[box=compute] (api) at (11.2,7.6) {\textbf{FastAPI API}\\\scriptsize accounts, decks, search};
+\node[box=compute] (worker) at (11.2,3.0) {\textbf{Indexing worker}\\\scriptsize text + BGE embeddings};
+\node[box=data] (solr) at (6.4,3.0) {\textbf{Apache Solr}\\\scriptsize BM25 + vector index};
+\node[font=\scriptsize, text=compute!70!black, align=left, anchor=north west] (ebs) at (4.55,2.1)
+  {EBS 30 GiB disk holds the Solr index};
+\node[draw=support, fill=support!10, rounded corners=3pt, font=\scriptsize, align=center] (iam) at (11.2,1.45)
+  {IAM role (least privilege)\\temporary credentials via IMDSv2};
+
+\begin{scope}[on background layer]
+  \node[draw=compute, line width=1.2pt, rounded corners=8pt, fill=compute!3, inner sep=10pt,
+        fit=(caddy)(api)(worker)(solr)(ebs)(iam),
+        label={[anchor=north west, font=\small\bfseries, text=compute!80!black]north west:Amazon EC2 \ (m7i-flex.large, security group, Docker Compose)}] (ec2) {};
+\end{scope}
+
+% ---------- AWS managed services ----------
+\node[box=support] (cognito) at (17.6,10.0) {\textbf{Amazon Cognito}\\\scriptsize users, groups, tokens};
+\node[box=data] (dynamo) at (17.6,7.6) {\textbf{Amazon DynamoDB}\\\scriptsize deck records, drafts, status};
+\node[box=data] (s3) at (17.6,5.2) {\textbf{Amazon S3}\\\scriptsize PowerPoints, draft images};
+\node[box=support] (sqs) at (17.6,2.4) {\textbf{Amazon SQS}\\\scriptsize indexing queue};
+\node[box=support, minimum width=2.6cm] (dlq) at (21.6,2.4) {\textbf{Dead-letter}\\\textbf{queue}};
+
+\begin{scope}[on background layer]
+  \node[draw=edge!60, dashed, line width=1pt, rounded corners=10pt, inner sep=14pt,
+        fit=(ec2)(cognito)(dlq)(s3),
+        label={[anchor=north west, font=\normalsize\bfseries, text=edge]north west:AWS Cloud \ (ap-south-1, Mumbai)}] (aws) {};
+\end{scope}
+\node[draw=support, fill=support!8, rounded corners=4pt, font=\small, align=center, anchor=south]
+  (cfn) at ($(aws.north)+(3.2,0.25)$) {\textbf{AWS CloudFormation}\ \ \scriptsize creates S3, SQS, DynamoDB, Cognito and the IAM role};
+
+% ---------- flows ----------
+\draw[flow, dashed] (browser.north) -- node[lab]{1. look up name} (dns.south);
+\draw[flow] (browser.east |- caddy.west) -- node[lab, above=2pt]{2. HTTPS to Elastic IP} (caddy.west);
+\draw[flow] (caddy) -- node[lab]{forward /api} (api);
+\draw[flow] ($(api.north east)+(-0.4,0)$) |- node[lab, pos=0.75]{sign up, sign in} (cognito.west);
+\draw[flow] (api) -- node[lab]{read, write} (dynamo);
+\draw[flow] ($(api.south east)+(-0.1,0)$) |- node[lab, pos=0.3]{3. save deck} (s3.west);
+\draw[flow] ($(api.south west)+(0.4,0)$) -- node[lab, sloped]{search} (solr.north east);
+\draw[flow] (s3) -- node[lab]{4. new-file event} (sqs);
+\draw[flow] (sqs.west) -- node[lab]{5. job} (worker.east);
+\draw[flow] ($(worker.east)+(0,0.4)$) -- node[lab, sloped, pos=0.45]{read file} (s3.south west);
+\draw[flow] ($(worker.north)+(1.0,0)$) |- ($(dynamo.south)+(-1.2,-0.55)$) -- node[lab, pos=0.2]{7. mark ready} ($(dynamo.south)+(-1.2,0)$);
+\draw[flow] (worker) -- node[lab]{6. index slides} (solr);
+\draw[flow] (sqs) -- node[lab]{after 4 failures} (dlq);
+\draw[flow, draw=front] (s3.east) -- ++(1.15,0) |- ($(aws.south)+(0,-0.55)$) -| node[lab, pos=0.25, text=front]{8. download through a temporary (presigned) link, directly from S3} (browser.south);
+
+% ---------- legend ----------
+\matrix[anchor=north west, column sep=6pt, row sep=2pt, font=\scriptsize] at ($(browser.south west)+(0,-3.4)$) {
+  \node[box=front, minimum width=0.5cm, minimum height=0.35cm]{}; & \node{Frontend}; \\
+  \node[box=compute, minimum width=0.5cm, minimum height=0.35cm]{}; & \node{Backend (compute)}; \\
+  \node[box=data, minimum width=0.5cm, minimum height=0.35cm]{}; & \node{Data stores}; \\
+  \node[box=support, minimum width=0.5cm, minimum height=0.35cm]{}; & \node{Supporting services}; \\
+};
+\end{tikzpicture}
+\end{document}

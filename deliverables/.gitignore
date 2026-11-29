@@ -1,0 +1,22 @@
+# LaTeX build files
+*.aux
+*.log
+*.fls
+*.fdb_latexmk
+*.bbl
+*.bcf
+*.blg
+*.run.xml
+*.out
+*.toc
+*.synctex.gz
+build.log
+pages/
+# Intermediate PDFs (final copies are in this folder)
+proposal/main.pdf
+report/main.pdf
+diagram/architecture.png
+# Presentation working files
+presentation/
+*-SAVE-ERROR
+proposal/architecture.pdf

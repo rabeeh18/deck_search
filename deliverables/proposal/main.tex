@@ -1,0 +1,125 @@
+\documentclass{tietreport}
+
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{float}
+\usepackage{enumitem}
+
+\renewcommand{\thesection}{\arabic{section}}
+\setlist{itemsep=1pt, topsep=3pt}
+
+\TitlePageHeader{%
+  UCS531 - Cloud Computing%
+}
+
+\ProjectTitle{%
+  DeckFinder%
+}
+
+\ProjectSubTitle{%
+  A Cloud-Hosted Lecture Slide Library with Semantic Search on AWS%
+}
+
+\author{%
+  \texttt{1024030716} Rabeeh Ahmad \\
+  \texttt{1024030719} Ishan Singhania \\
+  \texttt{1024030672} Nikhil Khosla%
+}
+
+\TitlePageSubText{%
+  BE Third Year, CSE%
+}
+
+\AdvisorName{%
+  Dr. V. P. Singh%
+}
+
+\TitlePageFooterText{{%
+    \large Project Proposal \\[0.2cm]
+    \bfseries Computer Science and Engineering
+    Department%
+  } \\[0.15cm]
+  Thapar Institute of Engineering and Technology,
+  Patiala%
+}
+
+\begin{document}
+
+\maketitle
+
+% ==================================================
+\section{Problem Statement}
+% ==================================================
+
+Lecture slides are shared as separate PowerPoint files across
+learning portals, chat groups and email. When students revise, they
+often remember an idea but not the lecture it came from or the exact
+words used, so they have to open file after file. Ordinary file
+search only matches exact words in file names and cannot answer a
+question phrased differently from the slide. Teachers, meanwhile,
+have no single place to publish and maintain their decks.
+
+There is a need for a central, always-available library where
+teachers publish decks once and students can find the right slide
+by asking a question in their own words.
+
+% ==================================================
+\section{Objectives}
+% ==================================================
+
+\begin{enumerate}
+  \item \textbf{Publishing:} let teachers upload PowerPoint decks or
+        create simple decks in the browser, and manage their own
+        decks.
+  \item \textbf{Finding:} let students browse, search, read slide by
+        slide and download decks.
+  \item \textbf{Search by meaning:} combine keyword search with
+        semantic (vector) search, and show the matching slide for
+        each deck.
+  \item \textbf{Responsive processing:} index uploaded decks in the
+        background, so uploads and searches are not slowed down.
+  \item \textbf{Secure access:} separate teacher and student
+        permissions, keep files private, and give the server only
+        the permissions it needs.
+  \item \textbf{Cloud deployment:} deploy the system on AWS with
+        repeatable infrastructure, and demonstrate it live.
+\end{enumerate}
+
+% ==================================================
+\section{Proposed Approach}
+% ==================================================
+
+The system will follow a client--server model. A browser page
+will talk over HTTPS to a FastAPI backend on Amazon EC2. Uploads will
+be stored in Amazon S3, and each new file will create a job in Amazon
+SQS. A background worker will extract the slide text, create
+embeddings with an open-source model, and index them in Apache Solr
+for keyword and vector search. The planned AWS services are listed
+below.
+
+\begin{table}[H]
+\centering
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{4.2cm}>{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{AWS service} & \textbf{Planned use} \\
+\midrule
+Amazon EC2 + EBS & Host the web server, background worker and search engine \\
+Amazon S3 & Store PowerPoint files privately; serve downloads through temporary links \\
+Amazon DynamoDB & Store deck details, drafts and processing status \\
+Amazon SQS & Queue indexing jobs, with a dead-letter queue for failures \\
+Amazon Cognito & User accounts and teacher and student roles \\
+Amazon CloudFront & Free HTTPS address and delivery from edge locations \\
+AWS IAM & Least-privilege role for the server \\
+AWS CloudFormation & Create the AWS resources from one template \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Expected outcome:} a working, publicly reachable library
+in which a teacher's upload becomes searchable within seconds, and
+a student can find it with a natural-language question.
+
+\end{document}
